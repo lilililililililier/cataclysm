@@ -1,0 +1,1043 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover" />
+<meta name="theme-color" content="#05020c" />
+<meta name="description" content="CATACLYSM 崩解 —— 一款抽象高饱和的节奏解压小游戏。点击、蓄力、拖动，在鼓点上炸裂一切。" />
+<title>CATACLYSM · 崩解</title>
+<style>
+  /* ===== 基础重置 ===== */
+  *{margin:0;padding:0;box-sizing:border-box}
+  html,body{width:100%;height:100%;overflow:hidden;background:#05020c;}
+  body{
+    font-family:ui-monospace,"SF Mono",Menlo,Consolas,"PingFang SC","Microsoft YaHei",monospace;
+    color:#fff;user-select:none;-webkit-user-select:none;
+    touch-action:none;overscroll-behavior:none;
+    -webkit-tap-highlight-color:transparent;
+  }
+  #stage{position:fixed;inset:0;cursor:crosshair;}
+  canvas{display:block;position:absolute;inset:0;}
+
+  /* ===== HUD ===== */
+  #hud{position:absolute;inset:0;pointer-events:none;z-index:5;}
+  .hud-corner{position:absolute;padding:18px 22px;padding-top:calc(18px + env(safe-area-inset-top));}
+  #tl{top:0;left:0}
+  #tr{top:0;right:0;text-align:right}
+  .label{font-size:10px;letter-spacing:.28em;color:rgba(255,255,255,.42);}
+  #score{
+    font-size:clamp(30px,7vw,58px);font-weight:800;line-height:1.05;letter-spacing:-.02em;
+    color:#fff;font-variant-numeric:tabular-nums;
+    text-shadow:0 0 18px rgba(0,229,255,.55),0 0 48px rgba(255,46,136,.35);
+  }
+  #combo{
+    font-size:clamp(18px,4.2vw,30px);font-weight:800;line-height:1.1;color:#ffd400;
+    font-variant-numeric:tabular-nums;
+    text-shadow:0 0 14px rgba(255,212,0,.7);
+  }
+  #combo small{font-size:.52em;color:rgba(255,255,255,.6);letter-spacing:.08em}
+
+  /* 节拍指示点 */
+  #pulse{position:absolute;bottom:28px;left:50%;transform:translateX(-50%);display:flex;gap:10px}
+  .pd{width:9px;height:9px;border-radius:50%;background:rgba(255,255,255,.13);
+      transition:background .08s,box-shadow .08s,transform .08s}
+  .pd.on{background:#00e5ff;box-shadow:0 0 14px #00e5ff,0 0 30px rgba(0,229,255,.55);transform:scale(1.55)}
+  .pd.lead.on{background:#ffd400;box-shadow:0 0 16px #ffd400,0 0 36px rgba(255,212,0,.6)}
+
+  #hint{position:absolute;bottom:56px;left:50%;transform:translateX(-50%);
+        font-size:11px;letter-spacing:.22em;color:rgba(255,255,255,.3);white-space:nowrap;
+        transition:opacity .8s ease}
+  #bpmTag{position:absolute;bottom:24px;right:22px;font-size:10px;letter-spacing:.2em;color:rgba(255,255,255,.3)}
+
+  /* 控件按钮 */
+  #ctrl{position:absolute;top:calc(16px + env(safe-area-inset-top));left:50%;transform:translateX(-50%);
+        display:flex;gap:8px;z-index:6}
+  .btn{
+    pointer-events:auto;background:rgba(255,255,255,.06);border:1px solid rgba(255,255,255,.14);
+    color:rgba(255,255,255,.72);font-family:inherit;font-size:10px;letter-spacing:.16em;
+    padding:6px 12px;border-radius:999px;cursor:pointer;transition:background .15s,color .15s;
+  }
+  .btn:hover{background:rgba(255,255,255,.16);color:#fff}
+
+  /* ===== 开场遮罩 ===== */
+  #overlay{
+    position:absolute;inset:0;z-index:20;display:flex;flex-direction:column;
+    align-items:center;justify-content:center;text-align:center;padding:24px;
+    background:radial-gradient(circle at 50% 42%,rgba(124,77,255,.2),rgba(5,2,12,.93) 55%,#05020c 100%);
+    transition:opacity .55s ease,visibility .55s;
+  }
+  #overlay.hide{opacity:0;visibility:hidden;pointer-events:none}
+
+  #title{
+    font-size:clamp(38px,12vw,104px);font-weight:900;letter-spacing:-.03em;line-height:.88;
+    background:linear-gradient(92deg,#ff2e88,#ffd400 34%,#00e5ff 68%,#b6ff2e);
+    -webkit-background-clip:text;background-clip:text;color:transparent;
+    filter:drop-shadow(0 0 26px rgba(255,46,136,.45));
+    animation:flick 3.6s infinite;
+  }
+  @keyframes flick{0%,91%,100%{opacity:1}93%{opacity:.6}95%{opacity:1}97%{opacity:.72}}
+  #sub{margin-top:12px;font-size:clamp(10px,2.6vw,13px);letter-spacing:.42em;color:rgba(255,255,255,.5)}
+  #rules{margin-top:32px;font-size:clamp(12px,3.2vw,14px);line-height:2.05;
+         color:rgba(255,255,255,.66);letter-spacing:.04em}
+  #rules b{color:#fff;font-weight:700}
+  #rules .hl{margin-top:14px;color:#ffd400}
+  #go{
+    margin-top:36px;padding:16px 44px;font-size:15px;font-weight:800;letter-spacing:.3em;
+    color:#05020c;background:linear-gradient(90deg,#00e5ff,#b6ff2e);
+    border:none;border-radius:999px;cursor:pointer;font-family:inherit;
+    box-shadow:0 0 30px rgba(0,229,255,.5),0 0 70px rgba(182,255,46,.25);
+    animation:breathe 2s ease-in-out infinite;
+  }
+  @keyframes breathe{50%{transform:scale(1.05)}}
+  #tips{position:absolute;bottom:calc(22px + env(safe-area-inset-bottom));
+        font-size:10px;letter-spacing:.2em;color:rgba(255,255,255,.22)}
+</style>
+</head>
+<body>
+
+<div id="stage">
+  <canvas id="cv"></canvas>
+
+  <!-- ===== 抬头显示（DOM 层，避免被画布残影糊掉） ===== -->
+  <div id="hud">
+    <div class="hud-corner" id="tl">
+      <div class="label">SCORE</div>
+      <div id="score">0</div>
+    </div>
+    <div class="hud-corner" id="tr">
+      <div class="label">COMBO</div>
+      <div id="combo">0 <small>×1.0</small></div>
+    </div>
+
+    <div id="pulse">
+      <i class="pd lead"></i><i class="pd"></i><i class="pd"></i><i class="pd"></i>
+    </div>
+    <div id="hint">点击爆炸 · 按住蓄力 · 拖动撕裂</div>
+    <div id="bpmTag">132 BPM · Dm</div>
+
+    <div id="ctrl">
+      <button class="btn" id="btnMute">MUTE</button>
+      <button class="btn" id="btnReset">RESET</button>
+    </div>
+  </div>
+
+  <!-- ===== 开场 ===== -->
+  <div id="overlay">
+    <div id="title">CATACLYSM</div>
+    <div id="sub">崩 解 · 无 限 节 奏 破 坏</div>
+    <div id="rules">
+      <div><b>点击</b>　炸开缺口，碎片连锁崩裂</div>
+      <div><b>按住</b>　蓄力，松手释放全屏冲击</div>
+      <div><b>拖动</b>　划出裂痕，沿途连续引爆</div>
+      <div class="hl">踩在鼓点上出手 · 倍率翻倍</div>
+    </div>
+    <button id="go">开 始 崩 解</button>
+    <div id="tips">建议戴耳机 · 全部音效由浏览器实时合成</div>
+  </div>
+</div>
+
+<script>
+/* =========================================================================
+   CATACLYSM · 崩解
+   单文件、零依赖的解压小游戏
+   -------------------------------------------------------------------------
+   代码结构：
+     1. 常量 / 工具
+     2. 画布与自适应
+     3. 音频引擎（Web Audio 实时合成：底鼓·军鼓·踩镲·贝斯·琶音 + 交互音效）
+     4. 实体系统（碎片 shard / 冲击波 wave / 粒子 particle）
+     5. 输入（点击 / 长按蓄力 / 拖动裂痕）
+     6. 主循环（更新 + 绘制：残影、震屏、叠加发光）
+     7. HUD 与节拍指示
+   ========================================================================= */
+(() => {
+'use strict';
+
+/* ========================= 1. 常量 / 工具 ========================= */
+const TAU = Math.PI * 2;
+const rand = (a, b) => a + Math.random() * (b - a);
+const pick = arr => arr[(Math.random() * arr.length) | 0];
+const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
+
+// 高饱和调色板：紫黑底上叠加发光后非常"霓虹"
+const PALETTE = [
+  '#ff2e88', '#00e5ff', '#ffd400', '#7c4dff',
+  '#b6ff2e', '#ff6a00', '#ff0055', '#38ffd0', '#ff8ad4'
+];
+
+const BPM  = 132;            // 固定 BPM，保证节拍判定稳定
+const BEAT = 60 / BPM;       // 一拍（秒）
+const STEP = BEAT / 4;       // 十六分音符（秒）
+
+const MAX_SHARDS    = 110;   // 场上碎片上限
+const MAX_PARTICLES = 900;   // 粒子上限（性能保护）
+const MAX_WAVES     = 46;    // 冲击波上限
+
+/* ========================= 2. 画布 ========================= */
+const cv  = document.getElementById('cv');
+const ctx = cv.getContext('2d', { alpha: false });
+let W = 0, H = 0, DPR = 1;
+let S = 1;   // 场景缩放系数：让爆炸半径随屏幕大小自适应
+
+function resize() {
+  DPR = Math.min(window.devicePixelRatio || 1, 2);
+  W = window.innerWidth;
+  H = window.innerHeight;
+  cv.width  = Math.floor(W * DPR);
+  cv.height = Math.floor(H * DPR);
+  cv.style.width  = W + 'px';
+  cv.style.height = H + 'px';
+  ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+  ctx.fillStyle = '#05020c';
+  ctx.fillRect(0, 0, W, H);
+  // 大屏把爆炸放大一点，小屏收一点，保证"覆盖感"一致
+  S = clamp(Math.min(W, H) / 780, 0.85, 1.5);
+}
+window.addEventListener('resize', resize);
+
+/* ========================= 3. 音频引擎 ========================= */
+let AC = null;              // AudioContext
+let master = null;          // 总音量
+let musicBus = null;        // 音乐总线
+let sfxBus = null;          // 音效总线
+let noiseBuf = null;        // 复用的白噪声
+let muted = false;
+
+let musicOn = false;        // 音乐是否已启动
+let schedTimer = 0;         // 调度定时器
+let stepIdx = 0;            // 当前十六分步序号
+let nextNoteTime = 0;       // 下一个音符的绝对时间
+let musicStart = 0;         // 音乐起点（用于计算节拍相位）
+
+function initAudio() {
+  if (AC) return;
+  const Ctx = window.AudioContext || window.webkitAudioContext;
+  if (!Ctx) return;
+  AC = new Ctx();
+
+  master = AC.createGain();
+  master.gain.value = 0.9;
+  master.connect(AC.destination);
+
+  musicBus = AC.createGain();
+  musicBus.gain.value = 0.0001;   // 由 startMusic 淡入
+  musicBus.connect(master);
+
+  sfxBus = AC.createGain();
+  sfxBus.gain.value = 0.62;
+  sfxBus.connect(master);
+
+  // 预生成一段白噪声，鼓与爆裂音复用（避免每次创建 Buffer）
+  const n = Math.floor(AC.sampleRate * 1.2);
+  noiseBuf = AC.createBuffer(1, n, AC.sampleRate);
+  const d = noiseBuf.getChannelData(0);
+  for (let i = 0; i < n; i++) d[i] = Math.random() * 2 - 1;
+}
+
+// 生成一个白噪声源
+function noiseSrc(t, dur) {
+  const s = AC.createBufferSource();
+  s.buffer = noiseBuf;
+  s.loop = true;
+  s.start(t);
+  s.stop(t + dur + 0.05);
+  return s;
+}
+
+// ---- 乐器：底鼓 ----
+function playKick(t, vol) {
+  const o = AC.createOscillator(), g = AC.createGain();
+  o.type = 'sine';
+  o.frequency.setValueAtTime(170, t);
+  o.frequency.exponentialRampToValueAtTime(44, t + 0.13);
+  g.gain.setValueAtTime(vol, t);
+  g.gain.exponentialRampToValueAtTime(0.0008, t + 0.34);
+  o.connect(g).connect(musicBus);
+  o.start(t); o.stop(t + 0.36);
+}
+
+// ---- 乐器：军鼓 ----
+function playSnare(t) {
+  const s = noiseSrc(t, 0.2);
+  const bp = AC.createBiquadFilter();
+  bp.type = 'bandpass'; bp.frequency.value = 1900; bp.Q.value = 0.9;
+  const g = AC.createGain();
+  g.gain.setValueAtTime(0.42, t);
+  g.gain.exponentialRampToValueAtTime(0.001, t + 0.19);
+  s.connect(bp).connect(g).connect(musicBus);
+
+  // 鼓身共鸣
+  const o = AC.createOscillator(), og = AC.createGain();
+  o.type = 'triangle';
+  o.frequency.setValueAtTime(220, t);
+  o.frequency.exponentialRampToValueAtTime(150, t + 0.08);
+  og.gain.setValueAtTime(0.18, t);
+  og.gain.exponentialRampToValueAtTime(0.001, t + 0.1);
+  o.connect(og).connect(musicBus);
+  o.start(t); o.stop(t + 0.12);
+}
+
+// ---- 乐器：踩镲 ----
+function playHat(t, open) {
+  const dur = open ? 0.16 : 0.045;
+  const s = noiseSrc(t, dur);
+  const hp = AC.createBiquadFilter();
+  hp.type = 'highpass'; hp.frequency.value = 7600;
+  const g = AC.createGain();
+  g.gain.setValueAtTime(open ? 0.2 : 0.13, t);
+  g.gain.exponentialRampToValueAtTime(0.001, t + dur);
+  s.connect(hp).connect(g).connect(musicBus);
+}
+
+// ---- 乐器：贝斯（锯齿波 + 低通扫频） ----
+function playBass(t, freq, dur) {
+  const o = AC.createOscillator(), g = AC.createGain(), lp = AC.createBiquadFilter();
+  o.type = 'sawtooth';
+  o.frequency.setValueAtTime(freq, t);
+  lp.type = 'lowpass';
+  lp.frequency.setValueAtTime(520, t);
+  lp.frequency.exponentialRampToValueAtTime(190, t + dur);
+  lp.Q.value = 6;
+  g.gain.setValueAtTime(0.0001, t);
+  g.gain.exponentialRampToValueAtTime(0.30, t + 0.012);
+  g.gain.exponentialRampToValueAtTime(0.0008, t + dur);
+  o.connect(lp).connect(g).connect(musicBus);
+  o.start(t); o.stop(t + dur + 0.05);
+}
+
+// ---- 乐器：琶音（方波 + 亮滤波） ----
+function playArp(t, freq, dur) {
+  const o = AC.createOscillator(), g = AC.createGain(), lp = AC.createBiquadFilter();
+  o.type = 'square';
+  o.frequency.setValueAtTime(freq, t);
+  lp.type = 'lowpass';
+  lp.frequency.setValueAtTime(4200, t);
+  lp.frequency.exponentialRampToValueAtTime(900, t + dur);
+  g.gain.setValueAtTime(0.0001, t);
+  g.gain.exponentialRampToValueAtTime(0.085, t + 0.008);
+  g.gain.exponentialRampToValueAtTime(0.0006, t + dur);
+  o.connect(lp).connect(g).connect(musicBus);
+  o.start(t); o.stop(t + dur + 0.03);
+}
+
+/* 和弦进行（D 小调）：Dm - Bb - F - C，四小节循环，非常"激昂摇滚" */
+const CHORDS = [
+  [293.66, 349.23, 440.00],   // Dm : D4 F4 A4
+  [233.08, 293.66, 349.23],   // Bb : Bb3 D4 F4
+  [349.23, 440.00, 523.25],   // F  : F4 A4 C5
+  [261.63, 329.63, 392.00]    // C  : C4 E4 G4
+];
+const ROOTS   = [73.42, 58.27, 87.31, 65.41];      // D2 Bb1 F2 C2
+const ARP_SEQ = [0, 1, 2, 1, 2, 1, 0, 2];          // 琶音走向
+
+// 编排：一小节 16 个十六分音符
+function scheduleStep(i, t) {
+  const s   = i % 16;
+  const bar = Math.floor(i / 16) % 4;
+  const chord = CHORDS[bar];
+  const root  = ROOTS[bar];
+
+  // 底鼓：四拍正拍 + 奇小节的反拍补音
+  if (s === 0 || s === 4 || s === 8 || s === 12) playKick(t, 0.95);
+  if (s === 14 && bar % 2 === 1) playKick(t, 0.5);
+
+  // 军鼓：二、四拍
+  if (s === 4 || s === 12) playSnare(t);
+
+  // 踩镲：八分音符，第 14 步开镲
+  if (s % 2 === 0) playHat(t, s === 14);
+
+  // 贝斯：每拍一下，第 3 拍跳高八度
+  if (s % 4 === 0) playBass(t, root * (s === 8 ? 2 : 1), STEP * 3.2);
+
+  // 琶音：十六分音符持续闪
+  playArp(t, chord[ARP_SEQ[i % 8]] * 2, STEP * 0.85);
+}
+
+// 音乐启动（首次需要用户手势）
+function startMusic() {
+  if (!AC || musicOn) return;
+  musicOn = true;
+  stepIdx = 0;
+  musicStart = AC.currentTime + 0.12;
+  nextNoteTime = musicStart;
+
+  musicBus.gain.cancelScheduledValues(AC.currentTime);
+  musicBus.gain.setValueAtTime(0.0001, AC.currentTime);
+  musicBus.gain.exponentialRampToValueAtTime(0.34, AC.currentTime + 1.2);
+
+  clearInterval(schedTimer);
+  schedTimer = setInterval(pumpMusic, 25);
+  pumpMusic();
+}
+
+// 前瞻调度：提前 120ms 排布音符，避免定时器抖动导致节奏不稳
+function pumpMusic() {
+  if (!AC) return;
+  while (nextNoteTime < AC.currentTime + 0.12) {
+    scheduleStep(stepIdx, nextNoteTime);
+    nextNoteTime += STEP;
+    stepIdx++;
+  }
+}
+
+// 当前所在拍内的相位（0~1），用于视觉脉冲与"是否踩点"
+function beatPhase() {
+  if (!AC || !musicOn) return 0;
+  const p = (AC.currentTime - musicStart) / BEAT;
+  return p - Math.floor(p);
+}
+// 是否在拍点附近（±17% 拍 ≈ ±77ms）
+function isOnBeat() {
+  if (!AC || !musicOn) return false;
+  const p = beatPhase();
+  return Math.min(p, 1 - p) < 0.17;
+}
+
+/* ---------- 交互音效 ---------- */
+
+// 按下反馈：短促金属"嗒"
+function sfxTap() {
+  if (!AC || muted) return;
+  const t = AC.currentTime;
+  const o = AC.createOscillator(), g = AC.createGain();
+  o.type = 'square';
+  o.frequency.setValueAtTime(1400, t);
+  o.frequency.exponentialRampToValueAtTime(520, t + 0.05);
+  g.gain.setValueAtTime(0.16, t);
+  g.gain.exponentialRampToValueAtTime(0.001, t + 0.07);
+  o.connect(g).connect(sfxBus);
+  o.start(t); o.stop(t + 0.08);
+}
+
+// 爆炸：噪声碎裂 + 低频冲击
+function sfxBoom(power) {
+  if (!AC || muted) return;
+  const t = AC.currentTime;
+
+  const s = noiseSrc(t, 0.42);
+  const bp = AC.createBiquadFilter();
+  bp.type = 'bandpass';
+  bp.frequency.setValueAtTime(2600, t);
+  bp.frequency.exponentialRampToValueAtTime(160, t + 0.36);
+  bp.Q.value = 0.7;
+  const g = AC.createGain();
+  g.gain.setValueAtTime(0.34 * power, t);
+  g.gain.exponentialRampToValueAtTime(0.0008, t + 0.4);
+  s.connect(bp).connect(g).connect(sfxBus);
+
+  const o = AC.createOscillator(), og = AC.createGain();
+  o.type = 'sine';
+  o.frequency.setValueAtTime(130 * power, t);
+  o.frequency.exponentialRampToValueAtTime(36, t + 0.24);
+  og.gain.setValueAtTime(0.5 * power, t);
+  og.gain.exponentialRampToValueAtTime(0.0008, t + 0.3);
+  o.connect(og).connect(sfxBus);
+  o.start(t); o.stop(t + 0.32);
+}
+
+// 精准踩点：小调五声音阶逐级上行，连击越高越亮
+const PENTA = [0, 3, 5, 7, 10, 12, 15, 17, 19, 22, 24];
+function sfxPerfect(n) {
+  if (!AC || muted) return;
+  const t = AC.currentTime;
+  const semi = PENTA[Math.min(n, PENTA.length - 1)];
+  const f = 523.25 * Math.pow(2, semi / 12);
+  const o = AC.createOscillator(), g = AC.createGain();
+  o.type = 'triangle';
+  o.frequency.setValueAtTime(f, t);
+  o.frequency.exponentialRampToValueAtTime(f * 1.5, t + 0.09);
+  g.gain.setValueAtTime(0.24, t);
+  g.gain.exponentialRampToValueAtTime(0.001, t + 0.22);
+  o.connect(g).connect(sfxBus);
+  o.start(t); o.stop(t + 0.24);
+}
+
+// 蓄力：低到高的上升扫频
+function sfxCharge() {
+  if (!AC || muted) return;
+  const t = AC.currentTime;
+  const o = AC.createOscillator(), g = AC.createGain(), lp = AC.createBiquadFilter();
+  o.type = 'sawtooth';
+  o.frequency.setValueAtTime(90, t);
+  o.frequency.exponentialRampToValueAtTime(520, t + 0.75);
+  lp.type = 'lowpass'; lp.frequency.value = 1400;
+  g.gain.setValueAtTime(0.0001, t);
+  g.gain.exponentialRampToValueAtTime(0.11, t + 0.3);
+  g.gain.exponentialRampToValueAtTime(0.0008, t + 0.85);
+  o.connect(lp).connect(g).connect(sfxBus);
+  o.start(t); o.stop(t + 0.9);
+}
+
+// 拖动裂痕：轻而密的"嗤"
+function sfxSlash() {
+  if (!AC || muted) return;
+  const t = AC.currentTime;
+  const s = noiseSrc(t, 0.1);
+  const bp = AC.createBiquadFilter();
+  bp.type = 'bandpass'; bp.frequency.value = 3200; bp.Q.value = 1.4;
+  const g = AC.createGain();
+  g.gain.setValueAtTime(0.11, t);
+  g.gain.exponentialRampToValueAtTime(0.001, t + 0.09);
+  s.connect(bp).connect(g).connect(sfxBus);
+}
+
+/* ========================= 4. 实体系统 ========================= */
+const shards    = [];   // 场上漂浮的碎片
+const waves     = [];   // 扩散中的冲击波
+const particles = [];   // 粒子
+
+let score = 0;
+let combo = 0;          // 命中次数
+let mult  = 1;          // 倍率
+let lastHitTime = 0;    // 最后一次命中的时间（用于连击衰减）
+let shake = 0;          // 震屏强度
+let shakeX = 0, shakeY = 0;
+let flash = 0;          // 全屏闪光强度
+let flashColor = '#00e5ff';
+let perfectStreak = 0;  // 连续踩点数（决定精准音高）
+
+// 生成一个碎片
+function makeShard() {
+  const big = Math.random() < 0.12;
+  return {
+    x: rand(-40, W + 40),
+    y: rand(-40, H + 40),
+    vx: rand(-0.42, 0.42),
+    vy: rand(-0.42, 0.42),
+    rot: rand(0, TAU),
+    vr: rand(-0.012, 0.012),
+    size: rand(7, 26) * (big ? 1.9 : 1),
+    sides: pick([3, 3, 4, 4, 4, 5, 6, 8]),
+    color: pick(PALETTE),
+    alive: true,
+    pulse: rand(0, TAU)
+  };
+}
+
+// 补充碎片（数量随分数增长，形成难度曲线）
+function refillShards() {
+  // 基础密度由屏幕面积决定，再随分数缓慢递增，形成难度曲线
+  const density = clamp(Math.round((W * H) / 16000), 46, 96);
+  const target = Math.min(MAX_SHARDS, density + Math.floor(score / 900));
+  while (shards.length < target) shards.push(makeShard());
+}
+
+// 引爆一个碎片：加分、爆粒子、产生次级冲击波
+function detonateShard(s, chain) {
+  s.alive = false;
+
+  score += Math.round(10 * mult);
+  combo++;
+  mult = Math.min(1 + combo * 0.08, 12);
+  lastHitTime = performance.now();
+
+  burstParticles(s.x, s.y, s.color, chain > 0 ? 16 : 11, 3 + chain * 1.6);
+
+  // 连锁：向外再炸一圈小波，形成连续坍塌
+  if (chain > 0 && waves.length < MAX_WAVES) {
+    waves.push({
+      x: s.x, y: s.y, r: 0,
+      maxR: 55 + s.size * 3.2,
+      speed: 5.2,
+      color: s.color,
+      chain: chain - 1,
+      power: 0.55,
+      hit: new Set()
+    });
+  }
+}
+
+// 爆粒子
+function burstParticles(x, y, color, count, power) {
+  const room = MAX_PARTICLES - particles.length;
+  const n = Math.min(count, Math.max(0, room));
+  for (let i = 0; i < n; i++) {
+    const a  = rand(0, TAU);
+    const sp = rand(1.2, 6) * power * 0.5;
+    particles.push({
+      x, y,
+      vx: Math.cos(a) * sp,
+      vy: Math.sin(a) * sp,
+      life: 1,
+      decay: rand(0.012, 0.032),
+      color: Math.random() < 0.3 ? '#ffffff' : color,
+      size: rand(1, 2.8)
+    });
+  }
+}
+
+// 全屏闪光
+function flashUp(color, amt) {
+  flash = Math.max(flash, amt);
+  flashColor = color;
+}
+
+// 推入一个冲击波
+function pushWave(x, y, maxR, speed, chain, power) {
+  if (waves.length >= MAX_WAVES) waves.shift();
+  waves.push({
+    x, y, r: 0, maxR, speed,
+    color: power > 1 ? '#ffd400' : pick(PALETTE),
+    chain, power,
+    hit: new Set()
+  });
+}
+
+/* ---------- 三种操作对应的爆炸 ---------- */
+
+// 点击爆炸
+function pointBlast(x, y) {
+  const onBeat = isOnBeat();
+  let radius = 118 * S;
+
+  if (onBeat) {
+    // 踩点：半径更大、倍率加成、全屏泛金
+    perfectStreak++;
+    radius = 168 * S;
+    mult = Math.min(mult + 0.35, 14);
+    sfxPerfect(perfectStreak);
+    flashUp('#ffd400', 0.22);
+    score += 25;
+  } else {
+    perfectStreak = 0;
+  }
+
+  pushWave(x, y, radius, 6.4, onBeat ? 2 : 1, 1);
+  burstParticles(x, y, onBeat ? '#ffd400' : '#ffffff', onBeat ? 26 : 14, onBeat ? 3.4 : 2.2);
+  shake = Math.max(shake, onBeat ? 11 : 6);
+  sfxBoom(onBeat ? 1.25 : 1);
+  score += 1;   // 空点也给一点分，保证"每一下都有反馈"
+}
+
+// 蓄力释放：全屏大冲击
+function releaseCharge(x, y) {
+  const c = ptr.charge;
+  const maxR = (330 + c * 620) * S;
+
+  pushWave(x, y, maxR, 9 + c * 5, 3, 2.2);
+  pushWave(x, y, maxR * 0.72, 6, 2, 1.4);   // 第二道慢波，层次更厚
+
+  burstParticles(x, y, '#ffffff', 60, 5);
+  burstParticles(x, y, pick(PALETTE), 50, 4);
+
+  shake = 16 + c * 18;
+  flashUp('#ffffff', 0.34 + c * 0.22);
+  sfxBoom(1.6);
+  score += Math.round(40 * (0.5 + c));
+  perfectStreak = 0;
+}
+
+// 拖动裂痕：小波连续引爆
+function slashBlast(x, y) {
+  pushWave(x, y, 88 * S, 7.5, 1, 0.7);
+  burstParticles(x, y, pick(PALETTE), 8, 1.8);
+  shake = Math.max(shake, 3.4);
+}
+
+/* ========================= 5. 输入 ========================= */
+const ptr = {
+  active: false,
+  x: 0, y: 0,
+  startX: 0, startY: 0,
+  t0: 0,
+  charge: 0,
+  chargeSfx: false,
+  dragging: false,
+  lastDrag: 0
+};
+
+const stage = document.getElementById('stage');
+const overlay = document.getElementById('overlay');
+let started = false;
+
+function getPos(e) {
+  const r = cv.getBoundingClientRect();
+  return { x: e.clientX - r.left, y: e.clientY - r.top };
+}
+
+stage.addEventListener('pointerdown', onDown);
+window.addEventListener('pointermove', onMove);
+window.addEventListener('pointerup', onUp);
+window.addEventListener('pointercancel', onUp);
+
+function onDown(e) {
+  if (!started) return;
+  if (e.target.closest && e.target.closest('.btn')) return;   // 别让按钮触发爆炸
+  e.preventDefault();
+
+  const p = getPos(e);
+  ptr.active = true;
+  ptr.x = p.x; ptr.y = p.y;
+  ptr.startX = p.x; ptr.startY = p.y;
+  ptr.t0 = performance.now();
+  ptr.charge = 0;
+  ptr.chargeSfx = false;
+  ptr.dragging = false;
+  ptr.lastDrag = 0;
+
+  sfxTap();                                     // 每次按下都有即时反馈音
+  burstParticles(p.x, p.y, '#ffffff', 6, 1.2);  // 指尖的小火花
+}
+
+function onMove(e) {
+  if (!started || !ptr.active) return;
+  const p = getPos(e);
+  ptr.x = p.x; ptr.y = p.y;
+
+  const dx = p.x - ptr.startX, dy = p.y - ptr.startY;
+  if (!ptr.dragging && dx * dx + dy * dy > 196) ptr.dragging = true;  // 移动超过 14px 判定为拖动
+}
+
+function onUp(e) {
+  if (!started || !ptr.active) return;
+  const p = getPos(e);
+  ptr.x = p.x; ptr.y = p.y;
+
+  if (ptr.dragging) {
+    slashBlast(p.x, p.y);            // 拖动收尾补一发
+  } else if (ptr.charge > 0.12) {
+    releaseCharge(p.x, p.y);         // 长按蓄力 → 松手放大招
+  } else {
+    pointBlast(p.x, p.y);            // 普通点击
+  }
+
+  ptr.active = false;
+  ptr.charge = 0;
+  ptr.dragging = false;
+}
+
+/* ========================= 6. 主循环 ========================= */
+
+// 更新冲击波（含命中检测与连锁）
+function updateWaves(dt) {
+  const k = dt / 16.67;   // 归一化到 60fps
+  for (let i = waves.length - 1; i >= 0; i--) {
+    const w = waves[i];
+    w.r += w.speed * k;
+
+    const band = 20 + w.r * 0.06;
+    // 环内所有碎片被扫过即引爆
+    for (let j = 0; j < shards.length; j++) {
+      const s = shards[j];
+      if (!s.alive || w.hit.has(s)) continue;
+      const dx = s.x - w.x, dy = s.y - w.y;
+      const d = Math.sqrt(dx * dx + dy * dy);
+      if (d <= w.r + band) {
+        w.hit.add(s);
+        detonateShard(s, w.chain);
+      }
+    }
+
+    if (w.r >= w.maxR) waves.splice(i, 1);
+  }
+}
+
+// 更新粒子
+function updateParticles(dt) {
+  const k = dt / 16.67;
+  for (let i = particles.length - 1; i >= 0; i--) {
+    const p = particles[i];
+    p.x += p.vx * k;
+    p.y += p.vy * k;
+    p.vx *= Math.pow(0.965, k);
+    p.vy *= Math.pow(0.965, k);
+    p.vy += 0.06 * k;             // 轻微下坠，像碎屑
+    p.life -= p.decay * k;
+    if (p.life <= 0) particles.splice(i, 1);
+  }
+}
+
+// 更新碎片（漂移 + 环绕 + 清理重生）
+function updateShards(dt) {
+  const k = dt / 16.67;
+  for (let i = 0; i < shards.length; i++) {
+    const s = shards[i];
+    if (!s.alive) continue;
+    s.x += s.vx * k;
+    s.y += s.vy * k;
+    s.rot += s.vr * k;
+    s.pulse += 0.05 * k;
+    if (s.x < -60) s.x = W + 60;
+    if (s.x > W + 60) s.x = -60;
+    if (s.y < -60) s.y = H + 60;
+    if (s.y > H + 60) s.y = -60;
+  }
+  // 清掉已炸掉的，再补满
+  for (let i = shards.length - 1; i >= 0; i--) {
+    if (!shards[i].alive) shards.splice(i, 1);
+  }
+  refillShards();
+}
+
+function update(dt) {
+  const now = performance.now();
+
+  // --- 输入状态推进 ---
+  if (ptr.active) {
+    if (ptr.dragging) {
+      ptr.charge = 0;
+      if (now - ptr.lastDrag > 42) {
+        ptr.lastDrag = now;
+        slashBlast(ptr.x, ptr.y);
+        sfxSlash();
+      }
+    } else {
+      const held = now - ptr.t0;
+      if (held > 200) {
+        ptr.charge = clamp((held - 200) / 900, 0, 1);
+        if (!ptr.chargeSfx && ptr.charge > 0) {
+          ptr.chargeSfx = true;
+          sfxCharge();
+        }
+      }
+      if (ptr.charge > 0) shake = Math.max(shake, ptr.charge * 7.5);
+    }
+  }
+
+  // --- 连击衰减（2 秒不命中归零） ---
+  if (combo > 0 && now - lastHitTime > 2000) {
+    combo = 0; mult = 1; perfectStreak = 0;
+  }
+
+  updateWaves(dt);
+  updateParticles(dt);
+  updateShards(dt);
+
+  // --- 震屏 / 闪光衰减 ---
+  shake *= Math.pow(0.86, dt / 16.67);
+  if (shake < 0.3) shake = 0;
+  flash *= Math.pow(0.88, dt / 16.67);
+  if (flash < 0.002) flash = 0;
+}
+
+/* ---------- 绘制 ---------- */
+
+function drawShard(s) {
+  const glow = 0.55 + Math.sin(s.pulse) * 0.2;
+  ctx.save();
+  ctx.translate(s.x, s.y);
+  ctx.rotate(s.rot);
+
+  ctx.beginPath();
+  const n = s.sides;
+  for (let i = 0; i < n; i++) {
+    const a = (i / n) * TAU;
+    const px = Math.cos(a) * s.size;
+    const py = Math.sin(a) * s.size;
+    if (i) ctx.lineTo(px, py); else ctx.moveTo(px, py);
+  }
+  ctx.closePath();
+
+  ctx.globalAlpha = glow * 0.75;
+  ctx.fillStyle = s.color;
+  ctx.fill();
+
+  ctx.globalAlpha = 0.85;
+  ctx.strokeStyle = '#ffffff';
+  ctx.lineWidth = 1.2;
+  ctx.stroke();
+
+  // 内核亮点
+  ctx.globalAlpha = 0.5;
+  ctx.beginPath();
+  ctx.arc(0, 0, s.size * 0.22, 0, TAU);
+  ctx.fillStyle = '#ffffff';
+  ctx.fill();
+
+  ctx.restore();
+}
+
+function drawWave(w) {
+  const t = w.r / w.maxR;
+  const a = 1 - t;
+  if (a <= 0) return;
+
+  ctx.globalAlpha = a * 0.85;
+  ctx.strokeStyle = w.color;
+  ctx.lineWidth = 1.5 + 7 * a * w.power;
+  ctx.beginPath();
+  ctx.arc(w.x, w.y, w.r, 0, TAU);
+  ctx.stroke();
+
+  // 内侧白边，增加"光刃"感
+  ctx.globalAlpha = a * 0.5;
+  ctx.strokeStyle = '#ffffff';
+  ctx.lineWidth = 1;
+  ctx.beginPath();
+  ctx.arc(w.x, w.y, Math.max(0, w.r - 6), 0, TAU);
+  ctx.stroke();
+}
+
+function drawParticles() {
+  for (let i = 0; i < particles.length; i++) {
+    const p = particles[i];
+    ctx.globalAlpha = p.life * 0.9;
+    ctx.strokeStyle = p.color;
+    ctx.lineWidth = p.size;
+    ctx.beginPath();
+    ctx.moveTo(p.x, p.y);
+    ctx.lineTo(p.x - p.vx * 2.6, p.y - p.vy * 2.6);   // 逆向拉出速度线
+    ctx.stroke();
+  }
+}
+
+// 蓄力指示器
+function drawCharge() {
+  if (!ptr.active || ptr.dragging || ptr.charge <= 0) return;
+  const c = ptr.charge;
+  const x = ptr.x, y = ptr.y;
+  const base = 26 + c * 10;
+
+  // 外圈随蓄力收拢
+  ctx.globalAlpha = 0.35 + c * 0.5;
+  ctx.strokeStyle = c > 0.9 ? '#ffffff' : '#ffd400';
+  ctx.lineWidth = 2 + c * 4;
+  ctx.beginPath();
+  ctx.arc(x, y, base + (1 - c) * 60, 0, TAU);
+  ctx.stroke();
+
+  // 内圈准星
+  ctx.globalAlpha = 0.9;
+  ctx.beginPath();
+  ctx.arc(x, y, 60 - c * 34, 0, TAU);
+  ctx.stroke();
+
+  // 进度弧
+  ctx.globalAlpha = 0.85;
+  ctx.strokeStyle = '#00e5ff';
+  ctx.lineWidth = 4;
+  ctx.beginPath();
+  ctx.arc(x, y, base + 14, -Math.PI / 2, -Math.PI / 2 + TAU * c);
+  ctx.stroke();
+}
+
+function render() {
+  // 1) 残影：半透明底色覆盖上一帧，形成拖尾（震屏前先铺满整屏）
+  ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+  ctx.globalCompositeOperation = 'source-over';
+  ctx.globalAlpha = 1;
+  ctx.fillStyle = 'rgba(5,2,12,0.17)';
+  ctx.fillRect(-80, -80, W + 160, H + 160);
+
+  // 2) 震屏偏移 + 叠加发光混合
+  shakeX = rand(-shake, shake);
+  shakeY = rand(-shake, shake);
+  ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+  ctx.translate(shakeX, shakeY);
+  ctx.globalCompositeOperation = 'lighter';
+
+  for (let i = 0; i < shards.length; i++) if (shards[i].alive) drawShard(shards[i]);
+  for (let i = 0; i < waves.length; i++) drawWave(waves[i]);
+  drawParticles();
+  drawCharge();
+
+  // 3) 全屏闪光
+  if (flash > 0) {
+    ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+    ctx.globalCompositeOperation = 'lighter';
+    ctx.globalAlpha = flash;
+    ctx.fillStyle = flashColor;
+    ctx.fillRect(0, 0, W, H);
+  }
+
+  ctx.globalAlpha = 1;
+  ctx.globalCompositeOperation = 'source-over';
+}
+
+/* ========================= 7. HUD ========================= */
+const elScore = document.getElementById('score');
+const elCombo = document.getElementById('combo');
+const pdots   = Array.prototype.slice.call(document.querySelectorAll('.pd'));
+let hudTick = 0;
+let lastScore = -1, lastCombo = -1, lastMult = -1;
+
+function updateHUD() {
+  if (++hudTick % 3) return;   // 每 3 帧刷新，省一点 DOM 开销
+
+  if (score !== lastScore) {
+    elScore.textContent = score.toLocaleString('en-US');
+    lastScore = score;
+  }
+  if (combo !== lastCombo || mult !== lastMult) {
+    elCombo.innerHTML = combo + ' <small>×' + mult.toFixed(1) + '</small>';
+    lastCombo = combo; lastMult = mult;
+  }
+
+  // 节拍点：跟随音乐相位跳动
+  if (AC && musicOn) {
+    const p = (AC.currentTime - musicStart) / BEAT;
+    const bi = ((Math.floor(p) % 4) + 4) % 4;
+    const frac = p - Math.floor(p);
+    const lit = frac < 0.28;
+    for (let i = 0; i < pdots.length; i++) {
+      const on = lit && i === bi;
+      if (on !== pdots[i].classList.contains('on')) pdots[i].classList.toggle('on', on);
+    }
+  }
+}
+
+/* ========================= 启动 ========================= */
+let lastT = 0;
+
+function loop(now) {
+  requestAnimationFrame(loop);
+  const dt = lastT ? Math.min(now - lastT, 48) : 16.67;
+  lastT = now;
+
+  update(dt);
+  render();
+  updateHUD();
+}
+
+function start() {
+  if (started) return;
+  started = true;
+
+  initAudio();
+  if (AC && AC.state === 'suspended') AC.resume();
+  startMusic();
+
+  overlay.classList.add('hide');
+  document.getElementById('hint').style.opacity = '0';
+
+  // 开场大爆发，给玩家第一个"爽点"
+  setTimeout(() => {
+    pushWave(W / 2, H / 2, Math.max(W, H) * 0.62, 9, 3, 1.8);
+    burstParticles(W / 2, H / 2, '#00e5ff', 70, 5);
+    shake = 14;
+    flashUp('#00e5ff', 0.3);
+    sfxBoom(1.4);
+  }, 260);
+
+  lastT = performance.now();
+  requestAnimationFrame(loop);
+}
+
+document.getElementById('go').addEventListener('click', start);
+
+// 静音开关
+document.getElementById('btnMute').addEventListener('click', (e) => {
+  muted = !muted;
+  if (master) master.gain.value = muted ? 0 : 0.9;
+  e.currentTarget.textContent = muted ? 'UNMUTE' : 'MUTE';
+});
+
+// 重开
+document.getElementById('btnReset').addEventListener('click', () => {
+  score = 0; combo = 0; mult = 1; perfectStreak = 0;
+  shards.length = 0; waves.length = 0; particles.length = 0;
+  refillShards();
+  shake = 0; flash = 0;
+  lastScore = lastCombo = lastMult = -1;
+});
+
+// 初始化
+resize();
+refillShards();
+render();   // 先画一帧静态背景，避免开场遮罩下是纯黑闪白
+
+})();
+</script>
+</body>
+</html>
